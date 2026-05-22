@@ -1,0 +1,48 @@
+services:
+  kafka:
+    image: apache/kafka:4.3.0
+    container_name: kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    ports:
+      - 9092:9092
+
+  kafka-init:
+    image: apache/kafka:4.3.0
+    container_name: kafka-init
+    depends_on:
+      - kafka
+    command: >
+       /opt/kafka/bin/kafka-topics.sh
+       --bootstrap-server kafka:9092
+       --create
+       --if-not-exists
+       --topic etl_topic
+       --partitions 1
+       --replication-factor 1
+
+  spark:
+    image: apache/spark:4.1.2-scala2.13-java21-python3-r-ubuntu
+    container_name: spark
+    restart: on-failure
+    environment:
+      SPARK_SUBMIT_OPTS: "-Divy.cache.dir=/app/.ivy2/cache -Divy.home=/app/.ivy2"
+    command: >
+      bash -c "
+      mkdir -p /app/.ivy2/cache /app/.ivy2/jars &&
+      /opt/spark/bin/spark-submit
+      --conf spark.jars.ivy=/app/.ivy2
+      --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.2
+      /app/read_kafka.py
+      "
+    volumes:
+      - ./app:/app
+    depends_on:
+      - kafka-init
